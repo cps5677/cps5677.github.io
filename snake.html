@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>贪吃蛇</title>
+<style>
+/* 颜色：页面跟随系统深浅色；游戏屏幕固定是老式手机的液晶绿 */
+:root{
+  color-scheme: light;
+  --bg:    #EEF1EA;
+  --ink:   #26301F;
+  --muted: #5F6B57;
+  --lcd:   #C7F0D8;   /* 液晶屏底色 */
+  --px:    #43523D;   /* 液晶屏上的“像素” */
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    color-scheme: dark;
+    --bg:    #1B2019;
+    --ink:   #DDE7D6;
+    --muted: #9AA892;
+  }
+}
+
+*{ box-sizing: border-box; }
+html{ -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body{
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.game{ width: 100%; max-width: 30rem; }
+
+header{
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  margin-bottom: .6rem;
+}
+h1{ margin: 0; font-size: 1.5rem; font-weight: 800; letter-spacing: .08em; }
+.scores{ display: flex; gap: 1.25rem; margin: 0; color: var(--muted); }
+.scores b{ margin-left: .35em; color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.screen{
+  position: relative;
+  padding: 10px;
+  background: var(--lcd);
+  border: 3px solid var(--px);
+  border-radius: 14px;
+  touch-action: none;            /* 在屏幕上滑动是控制方向，不滚动页面 */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+canvas{ display: block; margin: 0 auto; }
+
+.overlay{
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: .6rem;
+  padding: 1rem;
+  text-align: center;
+  color: var(--px);
+  background: rgba(199, 240, 216, .9);
+  border-radius: 11px;
+}
+.overlay[hidden]{ display: none; }
+.overlay p{ margin: 0; }
+.big{ font-size: 1.6rem; font-weight: 800; letter-spacing: .06em; }
+
+button{
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: .5em 1.1em;
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:active{ transform: translateY(1px); }
+button:focus-visible{ outline: 3px solid var(--ink); outline-offset: 3px; }
+.primary{ margin-top: .3rem; color: var(--lcd); background: var(--px); border: 2px solid var(--px); }
+.primary:focus-visible{ outline-color: var(--px); }
+.plain{ color: var(--ink); background: transparent; border: 2px solid var(--ink); }
+.plain:hover{ color: var(--bg); background: var(--ink); }
+.plain:disabled{ opacity: .4; cursor: default; color: var(--ink); background: transparent; }
+
+.controls{ display: flex; gap: .6rem; margin-top: .8rem; }
+.hint{ margin: .7rem 0 0; font-size: .9375rem; color: var(--muted); }
+.for-touch{ display: none; }
+@media (hover: none), (pointer: coarse){
+  .for-mouse{ display: none; }
+  .for-touch{ display: inline; }
+}
+</style>
+</head>
+<body>
+
+<main class="game" id="game">
+  <header>
+    <h1>贪吃蛇</h1>
+    <p class="scores"><span>得分<b id="score">0</b></span><span>最高<b id="best">0</b></span></p>
+  </header>
+
+  <div class="screen" id="screen">
+    <canvas id="board" role="img" aria-label="贪吃蛇的游戏画面"></canvas>
+    <div class="overlay" id="overlay" role="status">
+      <p class="big" id="msg-big">准备开始</p>
+      <p id="msg-small">按方向键或滑动屏幕开始</p>
+      <button class="primary" id="btn-main" type="button">开始游戏</button>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="plain" id="btn-pause" type="button" disabled>暂停</button>
+    <button class="plain" id="btn-restart" type="button">重新开始</button>
+  </div>
+  <p class="hint">
+    <span class="for-mouse">方向键或 W A S D 控制方向，空格键暂停。</span>
+    <span class="for-touch">在游戏屏幕上滑动来控制方向。</span>
+  </p>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- 可以改的设置 ---------- */
+  var N = 20;            // 棋盘是 N × N 格
+  var SLOWEST = 150;     // 开局时每走一格的间隔（毫秒），越大越慢
+  var FASTEST = 70;      // 最快的间隔
+  var SPEED_UP = 3;      // 每吃一个食物，间隔缩短多少毫秒
+
+  var LCD = '#C7F0D8', PX = '#43523D', OFF = '#B9E2CA';
+  var UP = { x: 0, y: -1 }, DOWN = { x: 0, y: 1 }, LEFT = { x: -1, y: 0 }, RIGHT = { x: 1, y: 0 };
+
+  var game = document.getElementById('game');
+  var screen = document.getElementById('screen');
+  var canvas = document.getElementById('board');
+  var ctx = canvas.getContext('2d');
+  var overlay = document.getElementById('overlay');
+  var msgBig = document.getElementById('msg-big');
+  var msgSmall = document.getElementById('msg-small');
+  var btnMain = document.getElementById('btn-main');
+  var btnPause = document.getElementById('btn-pause');
+  var btnRestart = document.getElementById('btn-restart');
+  var elScore = document.getElementById('score');
+  var elBest = document.getElementById('best');
+
+  var snake, dir, queue, food, score;
+  var state = 'ready';            // ready 准备 / playing 进行中 / paused 暂停 / over 结束
+  var best = 0, last = 0, acc = 0, raf = 0;
+
+  // 最高分存在访客自己的浏览器里；存不了也不影响游戏
+  try { best = parseInt(localStorage.getItem('snake-best'), 10) || 0; } catch (e) {}
+
+  /* ---------- 游戏逻辑 ---------- */
+  function reset() {
+    var m = Math.floor(N / 2);
+    snake = [{ x: m, y: m }, { x: m - 1, y: m }, { x: m - 2, y: m }];   // snake[0] 是蛇头
+    dir = RIGHT;
+    queue = [];
+    score = 0;
+    placeFood();
+    showScore();
+  }
+
+  function placeFood() {
+    var taken = {}, free = [], i, x, y;
+    for (i = 0; i < snake.length; i++) taken[snake[i].x + ',' + snake[i].y] = true;
+    for (y = 0; y < N; y++) for (x = 0; x < N; x++) if (!taken[x + ',' + y]) free.push({ x: x, y: y });
+    food = free.length ? free[Math.floor(Math.random() * free.length)] : null;
+  }
+
+  function interval() { return Math.max(FASTEST, SLOWEST - score * SPEED_UP); }
+
+  function step() {
+    if (queue.length) dir = queue.shift();
+    var head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+    var eat = food && head.x === food.x && head.y === food.y;
+
+    if (head.x < 0 || head.y < 0 || head.x >= N || head.y >= N) return end('游戏结束');
+    // 没吃到食物时尾巴会让开一格，所以不用和尾巴比
+    var len = eat ? snake.length : snake.length - 1;
+    for (var i = 0; i < len; i++) {
+      if (snake[i].x === head.x && snake[i].y === head.y) return end('游戏结束');
+    }
+
+    snake.unshift(head);
+    if (eat) {
+      score += 1;
+      showScore();
+      placeFood();
+      if (!food) return end('通关了！');
+    } else {
+      snake.pop();
+    }
+  }
+
+  function turn(d) {
+    if (state === 'ready') { start(d); return; }
+    if (state !== 'playing') return;
+    var ref = queue.length ? queue[queue.length - 1] : dir;
+    if (d.x === ref.x && d.y === ref.y) return;       // 和当前方向相同
+    if (d.x === -ref.x && d.y === -ref.y) return;     // 不能直接掉头
+    if (queue.length < 2) queue.push(d);              // 连按两下可以快速拐两个弯
+  }
+
+  /* ---------- 状态切换 ---------- */
+  function show(big, small, btn) {
+    msgBig.textContent = big;
+    msgSmall.textContent = small;
+    btnMain.textContent = btn;
+    overlay.hidden = false;
+  }
+  function syncButtons() {
+    btnPause.disabled = !(state === 'playing' || state === 'paused');
+    btnPause.textContent = state === 'paused' ? '继续' : '暂停';
+  }
+  function start(d) {
+    if (state !== 'ready') reset();
+    if (d) {
+      if (d.x === -dir.x && d.y === -dir.y) snake.reverse();   // 开局就往反方向走：让蛇调个头
+      dir = d;
+    }
+    state = 'playing';
+    overlay.hidden = true;
+    syncButtons();
+    draw();
+    run();
+  }
+  function pause() {
+    if (state !== 'playing') return;
+    state = 'paused';
+    show('已暂停', '按空格键或点下面的按钮继续', '继续');
+    syncButtons();
+  }
+  function resume() {
+    if (state !== 'paused') return;
+    state = 'playing';
+    overlay.hidden = true;
+    syncButtons();
+    run();
+  }
+  function end(title) {
+    state = 'over';
+    var record = score > best;
+    if (record) {
+      best = score;
+      try { localStorage.setItem('snake-best', String(best)); } catch (e) {}
+    }
+    showScore();
+    show(title, '得分 ' + score + (record ? '，新纪录！' : ''), '再来一局');
+    syncButtons();
+  }
+  function showScore() {
+    elScore.textContent = score;
+    elBest.textContent = Math.max(best, score);
+  }
+
+  /* ---------- 循环 ---------- */
+  function run() {
+    last = 0; acc = 0;
+    if (!raf) raf = requestAnimationFrame(frame);
+  }
+  function frame(t) {
+    raf = 0;
+    if (state !== 'playing') return;
+    if (!last) last = t;
+    acc += Math.min(t - last, 250);
+    last = t;
+    var moved = false;
+    while (state === 'playing' && acc >= interval()) { acc -= interval(); step(); moved = true; }
+    if (moved) draw();
+    if (state === 'playing') raf = requestAnimationFrame(frame);
+  }
+
+  /* ---------- 画面 ---------- */
+  function draw() {
+    var W = canvas.width, c = W / N, g = Math.max(1, Math.round(c * 0.07));
+    function cellRect(x, y, inset) {
+      var x0 = Math.round(x * c) + inset, y0 = Math.round(y * c) + inset;
+      var x1 = Math.round((x + 1) * c) - inset, y1 = Math.round((y + 1) * c) - inset;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    }
+    ctx.fillStyle = LCD;
+    ctx.fillRect(0, 0, W, W);
+
+    ctx.fillStyle = OFF;                       // 没点亮的像素格
+    for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) cellRect(x, y, g);
+
+    ctx.fillStyle = PX;
+    if (food) {                                // 食物画成十字，和蛇身的方块区分开
+      var fx = Math.round(food.x * c) + g, fy = Math.round(food.y * c) + g;
+      var t = Math.floor((Math.round(c) - 2 * g) / 3);
+      ctx.fillRect(fx + t, fy, t, 3 * t);
+      ctx.fillRect(fx, fy + t, 3 * t, t);
+    }
+    for (var i = snake.length - 1; i >= 0; i--) cellRect(snake[i].x, snake[i].y, i === 0 ? 0 : g);   // 蛇头是满格
+  }
+
+  function fit() {
+    var availW = Math.min(document.documentElement.clientWidth - 32, 480) - 26;   // 减去屏幕边框和内边距
+    var availH = window.innerHeight - 210;                                        // 给标题、按钮留位置
+    var cell = Math.max(8, Math.floor(Math.min(availW, availH) / N));
+    var css = cell * N;
+    var dpr = Math.min(window.devicePixelRatio || 1, 3);
+    game.style.maxWidth = (css + 26) + 'px';
+    canvas.style.width = canvas.style.height = css + 'px';
+    canvas.width = canvas.height = Math.round(css * dpr);
+    draw();
+  }
+
+  /* ---------- 操作 ---------- */
+  var KEYS = {
+    ArrowUp: UP, ArrowDown: DOWN, ArrowLeft: LEFT, ArrowRight: RIGHT,
+    KeyW: UP, KeyS: DOWN, KeyA: LEFT, KeyD: RIGHT
+  };
+  window.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (KEYS[e.code]) {
+      e.preventDefault();                      // 方向键不滚动页面
+      turn(KEYS[e.code]);
+    } else if (e.code === 'Space' || e.code === 'Enter') {
+      if (e.target && e.target.tagName === 'BUTTON') return;   // 焦点在按钮上时，让按钮自己处理
+      e.preventDefault();
+      mainAction();
+    }
+  });
+
+  function mainAction() {
+    if (state === 'playing') pause();
+    else if (state === 'paused') resume();
+    else start();
+  }
+  btnMain.addEventListener('click', function () { if (state === 'paused') resume(); else start(); });
+  btnPause.addEventListener('click', function () { if (state === 'playing') pause(); else resume(); });
+  btnRestart.addEventListener('click', function () { state = 'over'; start(); });
+
+  // 滑动：手指每移动一小段距离就算一次转向，不用抬手也能连续拐弯
+  var tracking = false, sx = 0, sy = 0;
+  screen.addEventListener('pointerdown', function (e) {
+    if (e.target.closest('button')) return;
+    tracking = true; sx = e.clientX; sy = e.clientY;
+    try { screen.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  screen.addEventListener('pointermove', function (e) {
+    if (!tracking) return;
+    var dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 22) return;
+    turn(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? RIGHT : LEFT) : (dy > 0 ? DOWN : UP));
+    sx = e.clientX; sy = e.clientY;
+  });
+  function stopTracking() { tracking = false; }
+  screen.addEventListener('pointerup', stopTracking);
+  screen.addEventListener('pointercancel', stopTracking);
+
+  // 切到别的标签页时自动暂停
+  document.addEventListener('visibilitychange', function () { if (document.hidden) pause(); });
+  window.addEventListener('resize', fit);
+
+  reset();
+  fit();
+  syncButtons();
+})();
+</script>
+</body>
+</html>
