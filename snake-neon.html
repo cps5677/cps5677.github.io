@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>霓虹贪吃蛇</title>
+<meta name="theme-color" content="#0B1026">
+<style>
+/* 颜色：想换配色改这里。蛇身的渐变色在下面脚本的“可以改的设置”里 */
+:root{
+  color-scheme: dark;
+  --bg:    #0B1026;   /* 页面底色：深蓝黑 */
+  --board: #0F1738;   /* 棋盘底色 */
+  --line:  #2C3676;   /* 边框 */
+  --ink:   #E8ECFF;   /* 文字 */
+  --muted: #8E97C8;   /* 次要文字 */
+  --mint:  #5CF2E3;   /* 蛇头的薄荷青，也是主按钮的颜色 */
+  --violet:#7B6CFF;   /* 蛇尾的紫 */
+}
+
+*{ box-sizing: border-box; }
+html{ -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body{
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--bg) radial-gradient(120% 70% at 50% 0%, #17204F 0%, rgba(23, 32, 79, 0) 70%) no-repeat;
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.game{ width: 100%; max-width: 30rem; }
+
+header{
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  margin-bottom: .6rem;
+}
+h1{ margin: 0; font-size: 1.5rem; font-weight: 800; letter-spacing: .08em; }
+.scores{ display: flex; gap: 1.25rem; margin: 0; color: var(--muted); }
+.scores b{
+  display: inline-block;
+  margin-left: .35em;
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.scores b.bump{ animation: bump .28s ease-out; }
+@keyframes bump{ from{ transform: scale(1.5); color: var(--mint); } to{ transform: scale(1); } }
+
+.screen{
+  position: relative;
+  overflow: hidden;
+  background: var(--board);
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 0 44px rgba(92, 108, 255, .28);
+  touch-action: none;            /* 在屏幕上滑动是控制方向，不滚动页面 */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+canvas{ display: block; margin: 0 auto; }
+
+/* 中间的提示卡片：只盖住中间一小块，后面还能看到蛇在动 */
+.overlay{
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: .45rem;
+  width: max-content;
+  max-width: calc(100% - 1.5rem);
+  padding: 1rem 1.4rem 1.1rem;
+  text-align: center;
+  background: rgba(11, 16, 38, .86);
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+}
+.overlay[hidden]{ display: none; }
+.overlay p{ margin: 0; }
+.big{ font-size: 1.5rem; font-weight: 800; letter-spacing: .06em; }
+.small{ color: var(--muted); font-size: .9375rem; }
+
+button{
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: .5em 1.1em;
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:active{ transform: translateY(1px); }
+button:focus-visible{ outline: 2px solid var(--mint); outline-offset: 3px; }
+.primary{ margin-top: .35rem; color: #062B2B; background: var(--mint); border: 0; }
+.plain{ color: var(--ink); background: transparent; border: 1.5px solid var(--line); }
+.plain:hover{ background: rgba(255, 255, 255, .07); }
+.plain:disabled{ opacity: .4; cursor: default; background: transparent; }
+
+.controls{ display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
+.controls button{ padding: .4em .65em; font-size: .9375rem; }
+
+/* 速度：三选一 */
+.speed{ display: flex; margin-left: auto; border: 1.5px solid var(--line); border-radius: 8px; overflow: hidden; }
+.speed button{ border: 0; border-radius: 0; color: var(--ink); background: transparent; }
+.speed button + button{ border-left: 1.5px solid var(--line); }
+.speed button[aria-pressed="true"]{ color: #fff; background: var(--violet); }
+.speed button:focus-visible{ outline-offset: -4px; }
+
+/* 手机上的方向键：只在触屏设备上显示 */
+.pad{
+  display: none;
+  grid-template-areas: ". u ." "l d r";
+  grid-template-columns: repeat(3, 4.5rem);
+  grid-auto-rows: 3.5rem;
+  gap: .4rem;
+  justify-content: center;
+  margin-top: .9rem;
+}
+.pad button{
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--ink);
+  background: rgba(255, 255, 255, .04);
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.pad button.on{ color: #062B2B; background: var(--mint); border-color: var(--mint); transform: none; }
+.pad svg{ width: 1.5rem; height: 1.5rem; fill: currentColor; pointer-events: none; }
+
+.hint{ margin: .7rem 0 0; font-size: .9375rem; color: var(--muted); }
+.for-touch{ display: none; }
+@media (hover: none), (pointer: coarse){
+  .for-mouse{ display: none; }
+  .for-touch{ display: inline; }
+  .pad{ display: grid; }
+}
+@media (prefers-reduced-motion: reduce){
+  .scores b.bump{ animation: none; }
+}
+</style>
+</head>
+<body>
+
+<main class="game" id="game">
+  <header>
+    <h1>贪吃蛇</h1>
+    <p class="scores"><span>得分<b id="score">0</b></span><span>最高<b id="best">0</b></span></p>
+  </header>
+
+  <div class="screen" id="screen">
+    <canvas id="board" role="img" aria-label="贪吃蛇的游戏画面"></canvas>
+    <div class="overlay" id="overlay" role="status">
+      <p class="big" id="msg-big">准备开始</p>
+      <p class="small" id="msg-small">按方向键开始</p>
+      <button class="primary" id="btn-main" type="button">开始游戏</button>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="plain" id="btn-pause" type="button" disabled>暂停</button>
+    <button class="plain" id="btn-restart" type="button">重来</button>
+    <div class="speed" id="speed" role="group" aria-label="速度">
+      <button type="button" data-speed="slow" aria-pressed="true">慢速</button>
+      <button type="button" data-speed="mid" aria-pressed="false">中速</button>
+      <button type="button" data-speed="fast" aria-pressed="false">快速</button>
+    </div>
+  </div>
+
+  <div class="pad" id="pad" role="group" aria-label="方向键">
+    <button type="button" data-dir="up" aria-label="上" style="grid-area:u"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5l9 14H3z"/></svg></button>
+    <button type="button" data-dir="left" aria-label="左" style="grid-area:l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l14-9v18z"/></svg></button>
+    <button type="button" data-dir="down" aria-label="下" style="grid-area:d"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19L3 5h18z"/></svg></button>
+    <button type="button" data-dir="right" aria-label="右" style="grid-area:r"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12L5 21V3z"/></svg></button>
+  </div>
+
+  <p class="hint">
+    <span class="for-mouse">方向键或 W A S D 转向，按住前进方向的键加速，空格键暂停。</span>
+    <span class="for-touch">点方向键转向，按住前进方向的键加速。</span>
+  </p>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- 可以改的设置 ---------- */
+  var N = 20;                                        // 棋盘是 N × N 格
+  var SPEEDS = { slow: 240, mid: 170, fast: 115 };   // 三档速度：每走一格的间隔（毫秒），越大越慢
+  var BOOST = 0.45;                                  // 按住前进方向时，间隔乘以这个数（越小冲得越快）
+  var HOLD_MS = 180;                                 // 按住超过这么久才算“按住”，轻点一下不会加速
+  var DEMO_MS = 85;                                  // 自动演示时蛇每走一格的间隔
+  var HUE_HEAD = 172, HUE_TAIL = 262;                // 蛇身渐变：从蛇头的色相到蛇尾的色相（0–360）
+  var FOOD = '#FFC857', SPARK = ['#FFC857', '#FF5D8F', '#FFE9A8'];   // 食物和火花的颜色
+
+  var UP = { x: 0, y: -1 }, RIGHT = { x: 1, y: 0 }, DOWN = { x: 0, y: 1 }, LEFT = { x: -1, y: 0 };
+  var ALL = [UP, RIGHT, DOWN, LEFT];
+
+  var game = document.getElementById('game');
+  var screen = document.getElementById('screen');
+  var canvas = document.getElementById('board');
+  var ctx = canvas.getContext('2d');
+  var bg = document.createElement('canvas');        // 棋盘底图只画一次，存在这里
+  var overlay = document.getElementById('overlay');
+  var msgBig = document.getElementById('msg-big');
+  var msgSmall = document.getElementById('msg-small');
+  var btnMain = document.getElementById('btn-main');
+  var btnPause = document.getElementById('btn-pause');
+  var btnRestart = document.getElementById('btn-restart');
+  var elScore = document.getElementById('score');
+  var elBest = document.getElementById('best');
+
+  var mqReduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function calm() { return mqReduce.matches; }      // 系统设置了“减少动态效果”时：不震屏、不放火花、不自动演示
+
+  var snake, prevSnake, grew, dir, queue, food, foodBorn, score;
+  var state = 'demo';             // demo 自动演示 / playing 进行中 / paused 暂停 / dying 正在爆炸 / over 结束
+  var best = 0, speed = 'slow';
+  var held = {};                  // 现在正按着的方向键（键盘或屏幕上的），用来判断要不要加速
+  var raf = 0, last = 0, now = 0, acc = 0, lastMs = 0;
+  var ghost = false;              // 蛇炸掉之后先不画
+  var hold = 0;                   // 演示里的蛇撞了之后，等到这个时间再重新开始
+  var overAt = 0, demoAt = 0, shakeUntil = 0, sinceEat = 0;
+  var sparks = [], floats = [];
+
+  // 最高分和速度档位存在访客自己的浏览器里；存不了也不影响游戏
+  try {
+    best = parseInt(localStorage.getItem('snake-neon-best'), 10) || 0;
+    var saved = localStorage.getItem('snake-neon-speed');
+    if (SPEEDS[saved]) speed = saved;
+  } catch (e) {}
+
+  /* ---------- 游戏逻辑 ---------- */
+  function reset() {
+    var m = Math.floor(N / 2);
+    snake = [{ x: m, y: m }, { x: m - 1, y: m }, { x: m - 2, y: m }];   // snake[0] 是蛇头
+    prevSnake = snake.slice();
+    grew = false;
+    dir = RIGHT;
+    queue = [];
+    score = 0;
+    acc = 0;
+    sinceEat = 0;
+    ghost = false;
+    placeFood();
+    showScore();
+  }
+
+  function placeFood() {
+    var taken = {}, free = [], i, x, y;
+    for (i = 0; i < snake.length; i++) taken[snake[i].x + ',' + snake[i].y] = true;
+    for (y = 0; y < N; y++) for (x = 0; x < N; x++) if (!taken[x + ',' + y]) free.push({ x: x, y: y });
+    food = free.length ? free[Math.floor(Math.random() * free.length)] : null;
+    foodBorn = now;
+  }
+
+  // 按住的方向和蛇正在走的方向一样，并且按得够久，就加速
+  function boosting(t) {
+    if (queue.length) return false;
+    for (var k in held) {
+      if (held[k].d === dir && t - held[k].t >= HOLD_MS) return true;
+    }
+    return false;
+  }
+  function interval(t) {
+    if (state === 'demo') return DEMO_MS;
+    var ms = SPEEDS[speed];
+    return boosting(t) ? Math.max(55, ms * BOOST) : ms;
+  }
+
+  function step(auto) {
+    if (auto) dir = think();
+    else if (queue.length) dir = queue.shift();
+
+    var head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+    var eat = !!food && head.x === food.x && head.y === food.y;
+    var hit = head.x < 0 || head.y < 0 || head.x >= N || head.y >= N;
+    // 没吃到食物时尾巴会让开一格，所以不用和尾巴比
+    var len = eat ? snake.length : snake.length - 1;
+    for (var i = 0; i < len && !hit; i++) hit = snake[i].x === head.x && snake[i].y === head.y;
+    if (hit) return crash(auto);
+
+    prevSnake = snake.slice();
+    snake.unshift(head);
+    grew = eat;
+    if (eat) {
+      sinceEat = 0;
+      burst(head.x + 0.5, head.y + 0.5, 14, SPARK, 7);
+      if (!auto) {
+        score += 1;
+        showScore(true);
+        floats.push({ x: head.x + 0.5, y: head.y + 0.5, born: now });
+      }
+      placeFood();
+      if (!food) { if (auto) hold = now + 1200; else win(); }
+    } else {
+      snake.pop();
+      // 演示里的蛇要是绕了太久都吃不到，就重新来过
+      if (auto && ++sinceEat > N * N * 2) hold = now + 1;
+    }
+  }
+
+  function turn(d) {
+    if (state === 'demo' || state === 'over') { start(d); return; }
+    if (state !== 'playing') return;
+    var ref = queue.length ? queue[queue.length - 1] : dir;
+    if (d.x === ref.x && d.y === ref.y) return;       // 和当前方向相同
+    if (d.x === -ref.x && d.y === -ref.y) return;     // 不能直接掉头
+    if (queue.length < 2) queue.push(d);              // 连按两下可以快速拐两个弯
+  }
+
+  /* ---------- 自动演示：蛇自己找路 ----------
+     思路：先找一条到食物的最短路；吃完之后如果还能够到自己的尾巴（说明不会把自己困死）就走。
+     否则先绕着走，挑一个之后还能够到尾巴、并且离尾巴最远的方向，等路让出来。 */
+  var FREE = new Int16Array(N * N), DIST = new Int16Array(N * N), PREV = new Int16Array(N * N), QUEUE = new Int16Array(N * N);
+  var reached = 0;
+
+  // 从 from 走到 to 最少要几步（走不到返回 -1）。to 传 null 时只数能走到多少格，结果在 reached 里。
+  function bfs(body, from, to) {
+    var n = body.length, i;
+    FREE.fill(0);
+    for (i = 0; i < n; i++) FREE[body[i].y * N + body[i].x] = n - i;   // 这一格还要几步才会被尾巴让出来
+    DIST.fill(-1);
+    var s = from.y * N + from.x, g = to ? to.y * N + to.x : -1, qh = 0, qt = 0;
+    DIST[s] = 0;
+    QUEUE[qt++] = s;
+    while (qh < qt) {
+      var cur = QUEUE[qh++], d = DIST[cur] + 1, cx = cur % N, cy = (cur - cx) / N;
+      for (var k = 0; k < 4; k++) {
+        var nx = cx + ALL[k].x, ny = cy + ALL[k].y;
+        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+        var ni = ny * N + nx;
+        if (DIST[ni] !== -1 || d < FREE[ni]) continue;
+        DIST[ni] = d;
+        PREV[ni] = cur;
+        if (ni === g) { reached = qt; return d; }
+        QUEUE[qt++] = ni;
+      }
+    }
+    reached = qt;
+    return -1;
+  }
+
+  function think() {
+    var head = snake[0], n = snake.length, i, k;
+
+    if (food && bfs(snake, head, food) !== -1) {
+      var path = [], c = food.y * N + food.x, s = head.y * N + head.x;
+      while (c !== s) { path.push(c); c = PREV[c]; }
+      path.reverse();
+      var v = snake.slice();                           // 假想的蛇，沿着这条路走一遍
+      for (i = 0; i < path.length; i++) {
+        v.unshift({ x: path[i] % N, y: Math.floor(path[i] / N) });
+        if (i < path.length - 1) v.pop();
+      }
+      if (v.length === N * N || bfs(v, v[0], v[v.length - 1]) !== -1) {
+        var fx = path[0] % N - head.x, fy = Math.floor(path[0] / N) - head.y;
+        for (k = 0; k < 4; k++) if (ALL[k].x === fx && ALL[k].y === fy) return ALL[k];
+      }
+    }
+
+    var bestDir = null, bestFar = -1, roomDir = null, room = -1;
+    for (k = 0; k < 4; k++) {
+      var d = ALL[k], nx = head.x + d.x, ny = head.y + d.y;
+      if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+      var eat = !!food && nx === food.x && ny === food.y, hit = false;
+      for (i = 0; i < (eat ? n : n - 1) && !hit; i++) hit = snake[i].x === nx && snake[i].y === ny;
+      if (hit) continue;
+      var w = snake.slice();
+      w.unshift({ x: nx, y: ny });
+      if (!eat) w.pop();
+      var far = bfs(w, w[0], w[w.length - 1]);
+      if (far > bestFar) { bestFar = far; bestDir = d; }
+      bfs(w, w[0], null);
+      if (reached > room) { room = reached; roomDir = d; }
+    }
+    return (bestFar !== -1 ? bestDir : roomDir) || dir;
+  }
+
+  /* ---------- 状态切换 ---------- */
+  function show(big, small, btn) {
+    msgBig.textContent = big;
+    msgSmall.textContent = small;
+    btnMain.textContent = btn;
+    overlay.hidden = false;
+  }
+  function syncButtons() {
+    btnPause.disabled = !(state === 'playing' || state === 'paused');
+    btnPause.textContent = state === 'paused' ? '继续' : '暂停';
+  }
+  function start(d) {
+    reset();
+    if (d) {
+      if (d.x === -dir.x && d.y === -dir.y) { snake.reverse(); prevSnake = snake.slice(); }   // 开局就往反方向走：让蛇调个头
+      dir = d;
+    }
+    state = 'playing';
+    hold = 0; demoAt = 0; overAt = 0;
+    overlay.hidden = true;
+    syncButtons();
+    kick();
+  }
+  function startDemo() {
+    reset();
+    state = 'demo';
+    hold = 0; demoAt = 0;
+    syncButtons();
+    kick();
+  }
+  function pause() {
+    if (state !== 'playing') return;
+    state = 'paused';
+    show('已暂停', '按空格键或点下面的按钮继续', '继续');
+    syncButtons();
+  }
+  function resume() {
+    if (state !== 'paused') return;
+    state = 'playing';
+    overlay.hidden = true;
+    syncButtons();
+    kick();
+  }
+  function crash(auto) {
+    if (!calm()) {
+      for (var i = 0; i < snake.length; i++) {            // 整条蛇炸成火花，蛇头那里炸得最大
+        burst(snake[i].x + 0.5, snake[i].y + 0.5, 5, [bodyColor(i, snake.length), '#fff'], 6);
+      }
+      burst(snake[0].x + 0.5, snake[0].y + 0.5, 22, SPARK, 11);
+      ghost = true;
+    }
+    if (auto) { hold = now + 800; return; }
+    state = 'dying';
+    if (!calm()) shakeUntil = now + 450;
+    overAt = now + (calm() ? 150 : 750);
+    syncButtons();
+  }
+  function finish(title) {
+    state = 'over';
+    var record = score > best;
+    if (record) {
+      best = score;
+      try { localStorage.setItem('snake-neon-best', String(best)); } catch (e) {}
+    }
+    showScore();
+    show(title, '得分 ' + score + (record ? '，新纪录！' : ''), '再来一局');
+    demoAt = now + 3500;          // 过一会儿没人操作，后面的蛇又开始自己玩
+    syncButtons();
+  }
+  function win() { finish('通关了！'); }
+  function showScore(pop) {
+    elScore.textContent = score;
+    elBest.textContent = Math.max(best, score);
+    if (pop) {                    // 让分数跳一下
+      elScore.classList.remove('bump');
+      void elScore.offsetWidth;
+      elScore.classList.add('bump');
+    }
+  }
+
+  /* ---------- 火花 ---------- */
+  function burst(x, y, count, colors, power) {
+    if (calm()) return;
+    for (var i = 0; i < count; i++) {
+      var a = Math.random() * Math.PI * 2, v = power * (0.35 + Math.random() * 0.65), life = 350 + Math.random() * 400;
+      sparks.push({
+        x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+        life: life, max: life, size: 0.12 + Math.random() * 0.16,
+        color: colors[Math.floor(Math.random() * colors.length)]
+      });
+    }
+  }
+  function updateSparks(dt) {
+    var k = Math.pow(0.04, dt / 1000), i, p;
+    for (i = sparks.length - 1; i >= 0; i--) {
+      p = sparks[i];
+      p.life -= dt;
+      if (p.life <= 0) { sparks.splice(i, 1); continue; }
+      p.x += p.vx * dt / 1000;
+      p.y += p.vy * dt / 1000;
+      p.vx *= k; p.vy *= k;
+    }
+    for (i = floats.length - 1; i >= 0; i--) if (now - floats[i].born > 700) floats.splice(i, 1);
+  }
+
+  /* ---------- 循环 ---------- */
+  function kick() { if (!raf && !document.hidden) raf = requestAnimationFrame(frame); }
+  function moving() { return state === 'playing' || (state === 'demo' && !calm() && !hold); }
+  function frame(t) {
+    raf = 0;
+    var dt = last ? Math.min(t - last, 100) : 16;
+    last = t; now = t;
+
+    if (moving()) {
+      var ms = interval(t);
+      if (lastMs && ms !== lastMs) acc = acc / lastMs * ms;   // 速度变了：保持蛇头在格子里的位置不跳
+      lastMs = ms;
+      acc += dt;
+      while (moving() && acc >= (ms = interval(t))) { acc -= ms; step(state === 'demo'); }
+    }
+    if (state === 'dying' && t >= overAt) finish('游戏结束');
+    if (state === 'over' && demoAt && t >= demoAt && !calm()) startDemo();
+    if (state === 'demo' && hold && t >= hold) { hold = 0; reset(); }
+
+    updateSparks(dt);
+    draw(t);
+
+    if (moving() || state === 'dying' || sparks.length || floats.length || t < shakeUntil ||
+        (state === 'demo' && hold) || (state === 'over' && demoAt && !calm())) {
+      raf = requestAnimationFrame(frame);
+    } else {
+      last = 0;
+    }
+  }
+
+  /* ---------- 画面 ---------- */
+  function bodyColor(i, n) {
+    var u = Math.min(1, i / Math.max(n - 1, 14));
+    return 'hsl(' + Math.round(HUE_HEAD + (HUE_TAIL - HUE_HEAD) * u) + ', 86%, 63%)';
+  }
+
+  // 蛇身经过的点。p 是“这一步走了百分之多少”，蛇头和蛇尾按它滑动，所以看起来是连续的
+  function bodyPoints(p) {
+    var n = snake.length, pts = [], a = prevSnake[0], b = snake[0], i;
+    pts.push({ x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p });
+    for (i = 1; i < n; i++) pts.push(snake[i]);
+    if (!grew && prevSnake.length === n) {
+      a = prevSnake[n - 1]; b = snake[n - 1];
+      pts.push({ x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p });
+    }
+    return pts;
+  }
+
+  function draw(t) {
+    var W = canvas.width, c = W / N, i;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, W);
+    if (t < shakeUntil) {                                    // 撞了之后屏幕震一下
+      var amp = c * 0.4 * (shakeUntil - t) / 450;
+      ctx.translate((Math.random() * 2 - 1) * amp, (Math.random() * 2 - 1) * amp);
+    }
+    ctx.drawImage(bg, 0, 0);
+
+    if (food) {
+      var fx = (food.x + 0.5) * c, fy = (food.y + 0.5) * c;
+      var born = Math.max(0, Math.min(1, (t - foodBorn) / 200)), pulse = calm() ? 0 : Math.sin(t / 260);
+      ctx.fillStyle = 'rgba(255, 200, 87, .16)';
+      ctx.beginPath(); ctx.arc(fx, fy, c * (0.62 + 0.08 * pulse) * born, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = FOOD;
+      ctx.beginPath(); ctx.arc(fx, fy, c * (0.3 + 0.03 * pulse) * born, 0, 6.2832); ctx.fill();
+    }
+
+    if (!ghost) drawSnake(c, moving() || state === 'paused' ? Math.min(1, acc / (lastMs || 1)) : 1);
+
+    for (i = 0; i < sparks.length; i++) {
+      var s = sparks[i], life = s.life / s.max;
+      ctx.globalAlpha = life;
+      ctx.fillStyle = s.color;
+      ctx.beginPath(); ctx.arc(s.x * c, s.y * c, s.size * c * (0.4 + 0.6 * life), 0, 6.2832); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    if (floats.length) {
+      ctx.font = '800 ' + Math.round(c * 0.8) + 'px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = FOOD;
+      for (i = 0; i < floats.length; i++) {
+        var age = (t - floats[i].born) / 700;
+        ctx.globalAlpha = Math.max(0, 1 - age);
+        ctx.fillText('+1', floats[i].x * c, (floats[i].y - 0.5 - age * 1.2) * c);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function drawSnake(c, p) {
+    var pts = bodyPoints(p), n = pts.length, i;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // 先画一圈淡淡的光晕
+    ctx.beginPath();
+    ctx.moveTo((pts[0].x + 0.5) * c, (pts[0].y + 0.5) * c);
+    for (i = 1; i < n; i++) ctx.lineTo((pts[i].x + 0.5) * c, (pts[i].y + 0.5) * c);
+    ctx.strokeStyle = 'rgba(110, 170, 255, .10)';
+    ctx.lineWidth = c * 1.5; ctx.stroke();
+    ctx.lineWidth = c * 1.1; ctx.stroke();
+
+    // 再从尾巴到头一段一段画，每段颜色不同、越往后越细
+    for (i = n - 1; i >= 1; i--) {
+      var u = Math.min(1, i / Math.max(n - 1, 14));
+      ctx.strokeStyle = bodyColor(i, n);
+      ctx.lineWidth = c * 0.74 * (1 - 0.4 * u * u);
+      ctx.beginPath();
+      ctx.moveTo((pts[i - 1].x + 0.5) * c, (pts[i - 1].y + 0.5) * c);
+      ctx.lineTo((pts[i].x + 0.5) * c, (pts[i].y + 0.5) * c);
+      ctx.stroke();
+    }
+
+    // 蛇头和眼睛
+    var hx = (pts[0].x + 0.5) * c, hy = (pts[0].y + 0.5) * c;
+    ctx.fillStyle = bodyColor(0, n);
+    ctx.beginPath(); ctx.arc(hx, hy, c * 0.46, 0, 6.2832); ctx.fill();
+    for (i = -1; i <= 1; i += 2) {
+      var ex = hx + dir.x * c * 0.14 - dir.y * i * c * 0.2, ey = hy + dir.y * c * 0.14 + dir.x * i * c * 0.2;
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(ex, ey, c * 0.12, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = '#0B1026';
+      ctx.beginPath(); ctx.arc(ex + dir.x * c * 0.04, ey + dir.y * c * 0.04, c * 0.06, 0, 6.2832); ctx.fill();
+    }
+  }
+
+  function fit() {
+    var availW = Math.min(document.documentElement.clientWidth - 32, 480) - 3;   // 减去边框
+    var dpr = Math.min(window.devicePixelRatio || 1, 3);
+    var css = 0;
+    for (var pass = 0; pass < 2; pass++) {
+      var rest = game.offsetHeight - canvas.offsetHeight;      // 标题、按钮、方向键占掉的高度
+      var availH = window.innerHeight - 32 - rest;
+      var cell = Math.max(8, Math.floor(Math.min(availW, availH) / N));
+      css = cell * N;
+      game.style.maxWidth = Math.max(css + 3, Math.min(availW + 3, 340)) + 'px';   // 棋盘很小时也给按钮留够宽度
+      canvas.style.width = canvas.style.height = css + 'px';
+    }
+    canvas.width = canvas.height = bg.width = bg.height = Math.round(css * dpr);
+
+    // 棋盘底图：底色加上每个格子角上的小点
+    var b = bg.getContext('2d'), c = bg.width / N;
+    b.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--board').trim() || '#0F1738';
+    b.fillRect(0, 0, bg.width, bg.width);
+    b.fillStyle = 'rgba(142, 151, 200, .2)';
+    for (var y = 1; y < N; y++) for (var x = 1; x < N; x++) {
+      b.beginPath(); b.arc(x * c, y * c, Math.max(0.6, c * 0.035), 0, 6.2832); b.fill();
+    }
+    draw(now);
+  }
+
+  /* ---------- 操作 ---------- */
+  var KEYS = {
+    ArrowUp: UP, ArrowDown: DOWN, ArrowLeft: LEFT, ArrowRight: RIGHT,
+    KeyW: UP, KeyS: DOWN, KeyA: LEFT, KeyD: RIGHT
+  };
+  window.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (KEYS[e.code]) {
+      e.preventDefault();                      // 方向键不滚动页面
+      if (e.repeat) return;                    // 按住不放时浏览器会重复触发，只认第一下
+      held['key' + e.code] = { d: KEYS[e.code], t: performance.now() };
+      turn(KEYS[e.code]);
+    } else if (e.code === 'Space' || e.code === 'Enter') {
+      if (e.target && e.target.tagName === 'BUTTON') return;   // 焦点在按钮上时，让按钮自己处理
+      e.preventDefault();
+      mainAction();
+    }
+  });
+  window.addEventListener('keyup', function (e) { delete held['key' + e.code]; });
+  window.addEventListener('blur', function () { held = {}; });
+
+  function mainAction() {
+    if (state === 'playing') pause();
+    else if (state === 'paused') resume();
+    else if (state !== 'dying') start();
+  }
+  // 用鼠标点完按钮后把焦点还回去，这样空格键还是“暂停”
+  function unfocus(e) { if (e.detail) e.currentTarget.blur(); }
+  btnMain.addEventListener('click', function () { if (state === 'paused') resume(); else start(); });
+  btnPause.addEventListener('click', function (e) { if (state === 'playing') pause(); else resume(); unfocus(e); });
+  btnRestart.addEventListener('click', function (e) { start(); unfocus(e); });
+
+  // 速度档位
+  var speedButtons = document.querySelectorAll('#speed button');
+  function setSpeed(name) {
+    speed = name;
+    try { localStorage.setItem('snake-neon-speed', name); } catch (e) {}
+    Array.prototype.forEach.call(speedButtons, function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-speed') === name ? 'true' : 'false');
+    });
+  }
+  Array.prototype.forEach.call(speedButtons, function (b) {
+    b.addEventListener('click', function (e) { setSpeed(b.getAttribute('data-speed')); unfocus(e); });
+  });
+  setSpeed(speed);
+
+  // 屏幕上的方向键：按下就转向，按住不放并且方向相同就加速
+  var DIRS = { up: UP, down: DOWN, left: LEFT, right: RIGHT };
+  Array.prototype.forEach.call(document.querySelectorAll('#pad button'), function (b) {
+    var d = DIRS[b.getAttribute('data-dir')];
+    function release() {
+      b.classList.remove('on');
+      if (held.pad && held.pad.d === d) delete held.pad;
+    }
+    b.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      try { b.setPointerCapture(e.pointerId); } catch (err) {}
+      b.classList.add('on');
+      held.pad = { d: d, t: performance.now() };
+      turn(d);
+    });
+    b.addEventListener('pointerup', release);
+    b.addEventListener('pointercancel', release);
+    b.addEventListener('lostpointercapture', release);
+    b.addEventListener('click', function (e) { if (e.detail === 0) turn(d); });   // 用键盘按这个按钮时
+    b.addEventListener('contextmenu', function (e) { e.preventDefault(); });      // 长按不弹菜单
+  });
+
+  // 在游戏屏幕上滑动也可以转向
+  var tracking = false, sx = 0, sy = 0;
+  screen.addEventListener('pointerdown', function (e) {
+    if (e.target.closest('button')) return;
+    tracking = true; sx = e.clientX; sy = e.clientY;
+    try { screen.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  screen.addEventListener('pointermove', function (e) {
+    if (!tracking) return;
+    var dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 22) return;
+    turn(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? RIGHT : LEFT) : (dy > 0 ? DOWN : UP));
+    sx = e.clientX; sy = e.clientY;
+  });
+  function stopTracking() { tracking = false; }
+  screen.addEventListener('pointerup', stopTracking);
+  screen.addEventListener('pointercancel', stopTracking);
+
+  // 切到别的标签页时：正在玩就自动暂停，回来之后继续画
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { pause(); if (raf) { cancelAnimationFrame(raf); raf = 0; } last = 0; }
+    else kick();
+  });
+  window.addEventListener('resize', fit);
+
+  now = performance.now();
+  reset();
+  fit();
+  syncButtons();
+  if (!calm()) msgSmall.textContent = '自动演示中，按方向键开始';
+  kick();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+})();
+</script>
+</body>
+</html>
