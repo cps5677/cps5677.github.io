@@ -98,12 +98,49 @@ button:focus-visible{ outline: 3px solid var(--ink); outline-offset: 3px; }
 .plain:hover{ color: var(--bg); background: var(--ink); }
 .plain:disabled{ opacity: .4; cursor: default; color: var(--ink); background: transparent; }
 
-.controls{ display: flex; gap: .6rem; margin-top: .8rem; }
+.controls{ display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
+.controls button{ padding: .4em .65em; font-size: .9375rem; }
+
+/* 速度：三选一 */
+.speed{ display: flex; margin-left: auto; border: 2px solid var(--ink); border-radius: 8px; overflow: hidden; }
+.speed button{ border: 0; border-radius: 0; color: var(--ink); background: transparent; }
+.speed button + button{ border-left: 2px solid var(--ink); }
+.speed button[aria-pressed="true"]{ color: var(--bg); background: var(--ink); }
+.speed button:focus-visible{ outline-offset: -5px; outline-color: currentColor; }
+
+/* 手机上的方向键：只在触屏设备上显示 */
+.pad{
+  display: none;
+  grid-template-areas: ". u ." "l d r";
+  grid-template-columns: repeat(3, 4.5rem);
+  grid-auto-rows: 3.5rem;
+  gap: .4rem;
+  justify-content: center;
+  margin-top: .9rem;
+}
+.pad button{
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--ink);
+  background: transparent;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.pad button.on{ color: var(--bg); background: var(--ink); transform: none; }
+.pad svg{ width: 1.5rem; height: 1.5rem; fill: currentColor; pointer-events: none; }
+
 .hint{ margin: .7rem 0 0; font-size: .9375rem; color: var(--muted); }
 .for-touch{ display: none; }
 @media (hover: none), (pointer: coarse){
   .for-mouse{ display: none; }
   .for-touch{ display: inline; }
+  .pad{ display: grid; }
 }
 </style>
 </head>
@@ -119,18 +156,31 @@ button:focus-visible{ outline: 3px solid var(--ink); outline-offset: 3px; }
     <canvas id="board" role="img" aria-label="贪吃蛇的游戏画面"></canvas>
     <div class="overlay" id="overlay" role="status">
       <p class="big" id="msg-big">准备开始</p>
-      <p id="msg-small">按方向键或滑动屏幕开始</p>
+      <p id="msg-small">按方向键开始</p>
       <button class="primary" id="btn-main" type="button">开始游戏</button>
     </div>
   </div>
 
   <div class="controls">
     <button class="plain" id="btn-pause" type="button" disabled>暂停</button>
-    <button class="plain" id="btn-restart" type="button">重新开始</button>
+    <button class="plain" id="btn-restart" type="button">重来</button>
+    <div class="speed" id="speed" role="group" aria-label="速度">
+      <button type="button" data-speed="slow" aria-pressed="true">慢速</button>
+      <button type="button" data-speed="mid" aria-pressed="false">中速</button>
+      <button type="button" data-speed="fast" aria-pressed="false">快速</button>
+    </div>
   </div>
+
+  <div class="pad" id="pad" role="group" aria-label="方向键">
+    <button type="button" data-dir="up" aria-label="上" style="grid-area:u"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5l9 14H3z"/></svg></button>
+    <button type="button" data-dir="left" aria-label="左" style="grid-area:l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l14-9v18z"/></svg></button>
+    <button type="button" data-dir="down" aria-label="下" style="grid-area:d"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19L3 5h18z"/></svg></button>
+    <button type="button" data-dir="right" aria-label="右" style="grid-area:r"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12L5 21V3z"/></svg></button>
+  </div>
+
   <p class="hint">
-    <span class="for-mouse">方向键或 W A S D 控制方向，空格键暂停。</span>
-    <span class="for-touch">在游戏屏幕上滑动来控制方向。</span>
+    <span class="for-mouse">方向键或 W A S D 转向，按住前进方向的键加速，空格键暂停。</span>
+    <span class="for-touch">点方向键转向，按住前进方向的键加速。</span>
   </p>
 </main>
 
@@ -139,10 +189,10 @@ button:focus-visible{ outline: 3px solid var(--ink); outline-offset: 3px; }
   'use strict';
 
   /* ---------- 可以改的设置 ---------- */
-  var N = 20;            // 棋盘是 N × N 格
-  var SLOWEST = 150;     // 开局时每走一格的间隔（毫秒），越大越慢
-  var FASTEST = 70;      // 最快的间隔
-  var SPEED_UP = 3;      // 每吃一个食物，间隔缩短多少毫秒
+  var N = 20;                                        // 棋盘是 N × N 格
+  var SPEEDS = { slow: 240, mid: 170, fast: 115 };   // 三档速度：每走一格的间隔（毫秒），越大越慢
+  var BOOST = 0.45;                                  // 按住前进方向时，间隔乘以这个数（越小冲得越快）
+  var HOLD_MS = 180;                                 // 按住超过这么久才算“按住”，轻点一下不会加速
 
   var LCD = '#C7F0D8', PX = '#43523D', OFF = '#B9E2CA';
   var UP = { x: 0, y: -1 }, DOWN = { x: 0, y: 1 }, LEFT = { x: -1, y: 0 }, RIGHT = { x: 1, y: 0 };
@@ -163,9 +213,15 @@ button:focus-visible{ outline: 3px solid var(--ink); outline-offset: 3px; }
   var snake, dir, queue, food, score;
   var state = 'ready';            // ready 准备 / playing 进行中 / paused 暂停 / over 结束
   var best = 0, last = 0, acc = 0, raf = 0;
+  var speed = 'slow';
+  var held = {};                  // 现在正按着的方向键（键盘或屏幕上的），用来判断要不要加速
 
-  // 最高分存在访客自己的浏览器里；存不了也不影响游戏
-  try { best = parseInt(localStorage.getItem('snake-best'), 10) || 0; } catch (e) {}
+  // 最高分和速度档位存在访客自己的浏览器里；存不了也不影响游戏
+  try {
+    best = parseInt(localStorage.getItem('snake-best'), 10) || 0;
+    var saved = localStorage.getItem('snake-speed');
+    if (SPEEDS[saved]) speed = saved;
+  } catch (e) {}
 
   /* ---------- 游戏逻辑 ---------- */
   function reset() {
@@ -185,7 +241,18 @@ button:focus-visible{ outline: 3px solid var(--ink); outline-offset: 3px; }
     food = free.length ? free[Math.floor(Math.random() * free.length)] : null;
   }
 
-  function interval() { return Math.max(FASTEST, SLOWEST - score * SPEED_UP); }
+  // 按住的方向和蛇正在走的方向一样，并且按得够久，就加速
+  function boosting(now) {
+    if (queue.length) return false;
+    for (var k in held) {
+      if (held[k].d === dir && now - held[k].t >= HOLD_MS) return true;
+    }
+    return false;
+  }
+  function interval(now) {
+    var ms = SPEEDS[speed];
+    return boosting(now) ? Math.max(55, ms * BOOST) : ms;
+  }
 
   function step() {
     if (queue.length) dir = queue.shift();
@@ -283,7 +350,8 @@ button:focus-visible{ outline: 3px solid var(--ink); outline-offset: 3px; }
     acc += Math.min(t - last, 250);
     last = t;
     var moved = false;
-    while (state === 'playing' && acc >= interval()) { acc -= interval(); step(); moved = true; }
+    var ms;
+    while (state === 'playing' && acc >= (ms = interval(t))) { acc -= ms; step(); moved = true; }
     if (moved) draw();
     if (state === 'playing') raf = requestAnimationFrame(frame);
   }
@@ -314,12 +382,16 @@ button:focus-visible{ outline: 3px solid var(--ink); outline-offset: 3px; }
 
   function fit() {
     var availW = Math.min(document.documentElement.clientWidth - 32, 480) - 26;   // 减去屏幕边框和内边距
-    var availH = window.innerHeight - 210;                                        // 给标题、按钮留位置
-    var cell = Math.max(8, Math.floor(Math.min(availW, availH) / N));
-    var css = cell * N;
     var dpr = Math.min(window.devicePixelRatio || 1, 3);
-    game.style.maxWidth = (css + 26) + 'px';
-    canvas.style.width = canvas.style.height = css + 'px';
+    var css = 0;
+    for (var pass = 0; pass < 2; pass++) {
+      var rest = game.offsetHeight - canvas.offsetHeight;      // 标题、按钮、方向键占掉的高度
+      var availH = window.innerHeight - 32 - rest;
+      var cell = Math.max(8, Math.floor(Math.min(availW, availH) / N));
+      css = cell * N;
+      game.style.maxWidth = Math.max(css + 26, Math.min(availW + 26, 340)) + 'px';   // 棋盘很小时也给按钮留够宽度
+      canvas.style.width = canvas.style.height = css + 'px';
+    }
     canvas.width = canvas.height = Math.round(css * dpr);
     draw();
   }
@@ -333,6 +405,8 @@ button:focus-visible{ outline: 3px solid var(--ink); outline-offset: 3px; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (KEYS[e.code]) {
       e.preventDefault();                      // 方向键不滚动页面
+      if (e.repeat) return;                    // 按住不放时浏览器会重复触发，只认第一下
+      held['key' + e.code] = { d: KEYS[e.code], t: performance.now() };
       turn(KEYS[e.code]);
     } else if (e.code === 'Space' || e.code === 'Enter') {
       if (e.target && e.target.tagName === 'BUTTON') return;   // 焦点在按钮上时，让按钮自己处理
@@ -341,14 +415,55 @@ button:focus-visible{ outline: 3px solid var(--ink); outline-offset: 3px; }
     }
   });
 
+  window.addEventListener('keyup', function (e) { delete held['key' + e.code]; });
+  window.addEventListener('blur', function () { held = {}; });
+
   function mainAction() {
     if (state === 'playing') pause();
     else if (state === 'paused') resume();
     else start();
   }
+  // 用鼠标点完按钮后把焦点还回去，这样空格键还是“暂停”
+  function unfocus(e) { if (e.detail) e.currentTarget.blur(); }
   btnMain.addEventListener('click', function () { if (state === 'paused') resume(); else start(); });
-  btnPause.addEventListener('click', function () { if (state === 'playing') pause(); else resume(); });
-  btnRestart.addEventListener('click', function () { state = 'over'; start(); });
+  btnPause.addEventListener('click', function (e) { if (state === 'playing') pause(); else resume(); unfocus(e); });
+  btnRestart.addEventListener('click', function (e) { state = 'over'; start(); unfocus(e); });
+
+  // 速度档位
+  var speedButtons = document.querySelectorAll('#speed button');
+  function setSpeed(name) {
+    speed = name;
+    try { localStorage.setItem('snake-speed', name); } catch (e) {}
+    Array.prototype.forEach.call(speedButtons, function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-speed') === name ? 'true' : 'false');
+    });
+  }
+  Array.prototype.forEach.call(speedButtons, function (b) {
+    b.addEventListener('click', function (e) { setSpeed(b.getAttribute('data-speed')); unfocus(e); });
+  });
+  setSpeed(speed);
+
+  // 屏幕上的方向键：按下就转向，按住不放并且方向相同就加速
+  var DIRS = { up: UP, down: DOWN, left: LEFT, right: RIGHT };
+  Array.prototype.forEach.call(document.querySelectorAll('#pad button'), function (b) {
+    var d = DIRS[b.getAttribute('data-dir')];
+    function release() {
+      b.classList.remove('on');
+      if (held.pad && held.pad.d === d) delete held.pad;
+    }
+    b.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      try { b.setPointerCapture(e.pointerId); } catch (err) {}
+      b.classList.add('on');
+      held.pad = { d: d, t: performance.now() };
+      turn(d);
+    });
+    b.addEventListener('pointerup', release);
+    b.addEventListener('pointercancel', release);
+    b.addEventListener('lostpointercapture', release);
+    b.addEventListener('click', function (e) { if (e.detail === 0) turn(d); });   // 用键盘按这个按钮时
+    b.addEventListener('contextmenu', function (e) { e.preventDefault(); });      // 长按不弹菜单
+  });
 
   // 滑动：手指每移动一小段距离就算一次转向，不用抬手也能连续拐弯
   var tracking = false, sx = 0, sy = 0;
@@ -375,6 +490,7 @@ button:focus-visible{ outline: 3px solid var(--ink); outline-offset: 3px; }
   reset();
   fit();
   syncButtons();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
 })();
 </script>
 </body>
